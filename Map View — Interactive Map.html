@@ -1,0 +1,2319 @@
+<!DOCTYPE html>
+<!-- saved from url=(0030)http://localhost:8765/map.html -->
+<html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Map View — Interactive Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com/">
+<link href="./Map View — Interactive Map_files/css2" rel="stylesheet">
+<link rel="stylesheet" href="./Map View — Interactive Map_files/all.min.css">
+<script src="./Map View — Interactive Map_files/maplibre-gl.js"></script>
+<link href="./Map View — Interactive Map_files/maplibre-gl.css" rel="stylesheet">
+<style>
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+/* ─────────────────────────────────────────────────
+   DESIGN TOKENS
+───────────────────────────────────────────────── */
+:root {
+  /* Brand palette */
+  --color-primary: #284CFF;
+  --color-primary-rgb: 40, 76, 255;
+  --color-lime: #CAFF09;
+  --color-yellow-warm: #FFC907;
+  --color-yellow-soft: #FFEA5E;
+  --color-sky-pale: #DCEFFF;
+  --color-blue-mid: #50B0FF;
+  --gradient-1: linear-gradient(90deg, #FFC907 0%, #CAFF09 50%, #DCEFFF 100%);
+  --gradient-2: linear-gradient(90deg, #FFEA5E 0%, #CAFF09 50%, #50B0FF 100%);
+  --gradient-2-vertical: linear-gradient(180deg, #FFEA5E 0%, #CAFF09 50%, #50B0FF 100%);
+  --gradient-stats: linear-gradient(135deg, rgba(255, 234, 94, 0.42) 0%, rgba(202, 255, 9, 0.22) 45%, rgba(220, 239, 255, 0.55) 100%);
+
+  /* Surfaces */
+  --bg-primary: #FFFFFF;
+  --bg-secondary: #FFFFFF;
+  --bg-card: #F7F9FC;
+  --bg-elevated: #EEF2FA;
+  --bg-hover: #E8EDF8;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-bright: rgba(15, 23, 42, 0.12);
+  --text: #0f172a;
+  --text-dim: #475569;
+  --text-muted: #94a3b8;
+  --glow-primary: 0 0 12px rgba(var(--color-primary-rgb), 0.2);
+
+  /* Legacy alias */
+  --neon-green: var(--color-primary);
+  --neon-green-dim: #1e3dcc;
+
+  /* Layer toggle switch */
+  --toggle-off-track: #D8D8D8;
+  --toggle-on-track: #284CFF;
+  --toggle-thumb: #FFFFFF;
+
+  --radius: 14px;
+  --radius-sm: 8px;
+
+  /* POI marker layout */
+  --map-poi-pin-size: 36px;
+  --map-poi-card-gap: 12px;
+  --map-poi-card-max-w: 280px;
+
+  /* ── Responsive layout tokens ── */
+  --sidebar-w: clamp(260px, 22vw, 340px);
+  --search-w: clamp(180px, 26vw, 380px);
+  --overlay-gap: clamp(10px, 1.5vw, 20px);
+  --info-panel-w: clamp(260px, 22vw, 300px);
+  --tap-min: 44px;
+}
+
+/* ─────────────────────────────────────────────────
+   BASE
+───────────────────────────────────────────────── */
+html, body {
+  height: 100%;
+  font-family: 'Inter', -apple-system, sans-serif;
+  background: var(--bg-primary);
+  color: var(--text);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  touch-action: manipulation;
+}
+
+/* ─────────────────────────────────────────────────
+   APP SHELL
+───────────────────────────────────────────────── */
+.app {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  width: 100vw;
+}
+
+/* ─────────────────────────────────────────────────
+   SIDEBAR BACKDROP (mobile overlay)
+───────────────────────────────────────────────── */
+.sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: 99;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+.sidebar-backdrop.visible {
+  opacity: 1;
+  pointer-events: all;
+}
+
+/* ─────────────────────────────────────────────────
+   SIDEBAR
+───────────────────────────────────────────────── */
+.sidebar {
+  width: var(--sidebar-w);
+  background: var(--bg-secondary);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  z-index: 10;
+  position: relative;
+  transition: transform 0.32s cubic-bezier(0.25, 0.46, 0.45, 0.94),
+              box-shadow 0.32s;
+  will-change: transform;
+}
+
+.sidebar::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0;
+  width: 1px;
+  background: var(--gradient-2-vertical);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* ─── Sidebar header — sticky on mobile ─── */
+.sidebar-header {
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--bg-secondary);
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+/* Close button — visible only on mobile */
+.sidebar-close-btn {
+  display: none;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border: 1px solid var(--border-bright);
+  border-radius: 10px;
+  background: var(--bg-card);
+  color: var(--text-dim);
+  font-size: 0.9rem;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.sidebar-close-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+/* Logo */
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.logo-mark {
+  height: 36px;
+  width: auto;
+  border-radius: 8px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.logo-text {
+  font-size: clamp(0.95rem, 1.4vw, 1.1rem);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.logo-sub {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  margin-top: 1px;
+}
+
+/* View toggle */
+.view-toggle {
+  display: flex;
+  background: var(--bg-card);
+  border-radius: 10px;
+  padding: 3px;
+  border: 1px solid var(--border);
+}
+
+.view-btn {
+  flex: 1;
+  padding: 10px 0;
+  min-height: var(--tap-min);
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  transition: all 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.view-btn.active {
+  background: #FFFFFF;
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(var(--color-primary-rgb), 0.22);
+}
+
+.view-btn:hover:not(.active) {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.view-btn i { font-size: 0.75rem; }
+
+/* ─── Sidebar body ─── */
+.sidebar-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--bg-hover) transparent;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.section-label {
+  padding: 16px 24px 8px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 24px;
+  min-height: var(--tap-min);
+  cursor: pointer;
+  transition: all 0.2s;
+  position: relative;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.layer-item::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.layer-item:hover { background: var(--bg-hover); }
+.layer-item.active::before { opacity: 1; }
+.layer-item.active { background: rgba(var(--color-primary-rgb), 0.06); }
+
+.layer-icon-wrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+  transition: all 0.3s;
+  position: relative;
+}
+
+.layer-icon-wrap .icon-glow {
+  position: absolute;
+  inset: -4px;
+  border-radius: 16px;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.layer-item.active .icon-glow { opacity: 0.08; }
+.layer-item.active .layer-icon-wrap { transform: scale(1.03); }
+
+.layer-details { flex: 1; min-width: 0; }
+
+.layer-name {
+  font-size: clamp(0.82rem, 1.1vw, 0.88rem);
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-desc {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-item.active .layer-name { color: var(--text); }
+
+/* Toggle switch */
+.toggle-track {
+  width: 40px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--toggle-off-track);
+  border: 1px solid var(--border-bright);
+  position: relative;
+  flex-shrink: 0;
+  transition: all 0.35s cubic-bezier(0.68, -0.55, 0.27, 1.55);
+}
+
+.toggle-track::after {
+  content: '';
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--toggle-thumb);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18);
+  transition: all 0.35s cubic-bezier(0.68, -0.55, 0.27, 1.55);
+}
+
+.layer-item.active .toggle-track {
+  background: var(--toggle-on-track);
+  border-color: rgba(0, 0, 0, 0.12);
+}
+
+.layer-item.active .toggle-track::after {
+  transform: translateX(18px);
+  background: var(--toggle-thumb);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+/* Stats footer */
+.sidebar-footer {
+  padding: 16px 24px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-card);
+  flex-shrink: 0;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.stat-box {
+  padding: 12px;
+  background: var(--gradient-stats);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-bright);
+}
+
+.stat-box .val {
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+  margin-bottom: 2px;
+  color: var(--color-primary);
+}
+
+.stat-box .label {
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* ─────────────────────────────────────────────────
+   MAP PANEL
+───────────────────────────────────────────────── */
+.map-panel {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background: var(--color-sky-pale);
+  min-width: 0;
+}
+
+#map {
+  width: 100%;
+  height: 100%;
+}
+
+.maplibregl-canvas { outline: none; }
+
+/* ─────────────────────────────────────────────────
+   SEARCH COLUMN (wraps hamburger + search + chips)
+───────────────────────────────────────────────── */
+.search-col {
+  display: flex;
+  flex-direction: column;
+  /* desktop: don't stretch, let search-bar control its own width */
+  flex-shrink: 0;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ─────────────────────────────────────────────────
+   LAYER CHIPS BAR (mobile/tablet only)
+───────────────────────────────────────────────── */
+.layer-chips-bar {
+  display: none; /* shown only at ≤1023px via media query */
+  flex-direction: row;
+  gap: 7px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  padding: 6px 0 2px;
+  pointer-events: all;
+  /* fade edges for scroll hint */
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 6%, black 94%, transparent 100%);
+}
+.layer-chips-bar::-webkit-scrollbar { display: none; }
+
+.layer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  min-height: 36px;
+  border-radius: 22px;
+  border: 1.5px solid var(--border-bright);
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--text-dim);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
+  transition: border-color 0.2s, color 0.2s, box-shadow 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Active: outlined blue — white bg + blue border + blue text (matches mockup) */
+.layer-chip.active {
+  background: #FFFFFF;
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  border-width: 1.5px;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(var(--color-primary-rgb), 0.15);
+}
+
+/* ─────────────────────────────────────────────────
+   HAMBURGER BUTTON (mobile only)
+───────────────────────────────────────────────── */
+.sidebar-hamburger {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border: 1px solid var(--border-bright);
+  border-radius: 12px;
+  background: #FFFFFF;
+  color: var(--text-dim);
+  font-size: 1rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+  transition: all 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.sidebar-hamburger:hover {
+  color: var(--color-primary);
+  border-color: rgba(var(--color-primary-rgb), 0.35);
+}
+
+/* ─────────────────────────────────────────────────
+   MAP OVERLAYS
+───────────────────────────────────────────────── */
+.map-overlay-top {
+  position: absolute;
+  top: var(--overlay-gap);
+  left: var(--overlay-gap);
+  right: var(--overlay-gap);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.search-bar {
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #FFFFFF;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-bright);
+  border-radius: 14px;
+  padding: 12px 18px;
+  width: var(--search-w);
+  min-height: var(--tap-min);
+  transition: all 0.3s;
+  box-shadow: 0 4px 24px rgba(15, 23, 42, 0.08);
+}
+
+.search-bar:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.12),
+              0 4px 24px rgba(15, 23, 42, 0.08);
+}
+
+.search-bar i { color: var(--text-muted); font-size: 0.85rem; flex-shrink: 0; }
+
+.search-bar input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.88rem;
+}
+.search-bar input::placeholder { color: var(--text-muted); }
+
+.map-tools {
+  pointer-events: all;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  align-self: flex-start;
+}
+
+.map-tool-btn {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border-radius: 12px;
+  border: 1px solid var(--border-bright);
+  background: #FFFFFF;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: all 0.25s;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.map-tool-btn:hover {
+  color: var(--color-primary);
+  border-color: rgba(var(--color-primary-rgb), 0.35);
+  box-shadow: var(--glow-primary);
+}
+
+/* ─── Bottom overlay ─── */
+.map-overlay-bottom {
+  position: absolute;
+  bottom: var(--overlay-gap);
+  left: var(--overlay-gap);
+  right: var(--overlay-gap);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.legend-bar {
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 1.5vw, 20px);
+  background: #FFFFFF;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-bright);
+  border-radius: 14px;
+  padding: 12px clamp(12px, 2vw, 20px);
+  box-shadow: 0 4px 24px rgba(15, 23, 42, 0.1);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.legend-bar::-webkit-scrollbar { display: none; }
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: clamp(0.65rem, 1vw, 0.72rem);
+  color: var(--text-dim);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.legend-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0.3;
+}
+
+.live-badge {
+  pointer-events: all;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #FFFFFF;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-bright);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  font-weight: 500;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--color-primary);
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgba(var(--color-primary-rgb), 0.5);
+  animation: livePulse 2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes livePulse {
+  0%, 100% { opacity: 1; box-shadow: 0 0 8px rgba(var(--color-primary-rgb), 0.45); }
+  50% { opacity: 0.5; box-shadow: 0 0 3px rgba(var(--color-primary-rgb), 0.25); }
+}
+
+/* ─────────────────────────────────────────────────
+   TOAST
+───────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  background: #FFFFFF;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-bright);
+  color: var(--text);
+  padding: 14px 24px;
+  border-radius: 14px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12), var(--glow-primary);
+  opacity: 0;
+  transition: all 0.4s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+}
+
+.toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ─────────────────────────────────────────────────
+   MODE TRANSITION OVERLAY
+───────────────────────────────────────────────── */
+.mode-transition {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  background: var(--bg-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+
+.mode-transition.active {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.mode-transition .spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid var(--bg-elevated);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─────────────────────────────────────────────────
+   POI MARKERS
+───────────────────────────────────────────────── */
+/* Root: map places lng/lat at the center of this box (Marker anchor: center) */
+.map-poi-marker {
+  position: relative;
+  width: var(--map-poi-pin-size);
+  height: var(--map-poi-pin-size);
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+
+.map-poi-marker.is-open { z-index: 2000; }
+
+/* Card: always centered on circle, fixed gap above pin */
+.map-poi-marker__card {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + var(--map-poi-card-gap));
+  transform: translateX(-50%);
+  width: min(var(--map-poi-card-max-w), calc(100vw - 24px));
+  max-width: var(--map-poi-card-max-w);
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--bg-card);
+  color: var(--text);
+  border: 1px solid var(--border-bright);
+  border-radius: 14px;
+  padding: 0;
+  box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12), 0 0 0 1px var(--border);
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+  max-height: 70vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.map-poi-marker__card::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top-color: var(--bg-card);
+  filter: drop-shadow(0 1px 0 var(--border-bright));
+  pointer-events: none;
+}
+
+.map-poi-marker.is-open .map-poi-marker__card {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: all;
+}
+
+.map-poi-marker__close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 2;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.2s, background 0.2s;
+}
+
+.map-poi-marker__close:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* Pin sits at geographic center */
+.map-poi-marker__pin.neon-marker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.map-poi-marker__pin.neon-marker:hover {
+  transform: translate(-50%, -50%) scale(1.25);
+}
+
+/* ─────────────────────────────────────────────────
+   NEON MARKER PIN
+───────────────────────────────────────────────── */
+.neon-marker {
+  width: var(--map-poi-pin-size);
+  height: var(--map-poi-pin-size);
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  cursor: pointer;
+  position: relative;
+  transition: transform 0.25s;
+  border: 2px solid;
+}
+
+.neon-marker .ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 2px solid;
+  opacity: 0;
+  animation: ringPulse 2.5s ease-out infinite;
+}
+
+@keyframes ringPulse {
+  0% { transform: scale(0.85); opacity: 0.6; }
+  100% { transform: scale(1.6); opacity: 0; }
+}
+
+/* ─────────────────────────────────────────────────
+   POPUP CARD CONTENT
+───────────────────────────────────────────────── */
+.popup-inner { padding: 18px; }
+.map-poi-marker__card .popup-inner { padding-right: 36px; }
+
+.popup-inner h4 { font-size: 0.95rem; font-weight: 700; margin-bottom: 4px; }
+.popup-inner .popup-sub { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 10px; }
+.popup-inner .popup-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  margin-bottom: 4px;
+}
+.popup-inner .popup-row i { width: 14px; text-align: center; }
+
+.popup-tag {
+  display: inline-flex;
+  padding: 4px 12px;
+  border-radius: 20px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  margin-top: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.popup-reviews { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.popup-reviews-title {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+  margin-bottom: 10px;
+}
+
+.popup-review-block { margin-bottom: 10px; }
+.popup-review-block:last-of-type { margin-bottom: 0; }
+.popup-review-text { font-size: 0.78rem; color: var(--text-dim); line-height: 1.45; font-style: italic; }
+.popup-review-author { font-size: 0.68rem; color: var(--text-muted); margin-top: 4px; }
+.popup-review-author::before { content: '— '; }
+
+.popup-actions { margin-top: 14px; display: flex; gap: 8px; flex-wrap: wrap; }
+
+.popup-dir-btn {
+  flex: 1;
+  min-width: 120px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  min-height: var(--tap-min);
+  border-radius: 10px;
+  background: rgba(var(--color-primary-rgb), 0.1);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.35);
+  color: var(--color-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.popup-dir-btn:hover {
+  background: rgba(var(--color-primary-rgb), 0.16);
+  border-color: rgba(var(--color-primary-rgb), 0.55);
+}
+
+/* ─────────────────────────────────────────────────
+   LAYER INFO PANEL
+───────────────────────────────────────────────── */
+.layer-info-panel {
+  position: absolute;
+  bottom: calc(var(--overlay-gap) + 56px);
+  right: var(--overlay-gap);
+  width: var(--info-panel-w);
+  background: #FFFFFF;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--border-bright);
+  border-radius: 16px;
+  padding: 0;
+  z-index: 10;
+  overflow: hidden;
+  box-shadow: 0 16px 48px rgba(15, 23, 42, 0.12);
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: opacity 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94),
+              transform 0.35s cubic-bezier(0.25, 0.46, 0.45, 0.94);
+}
+
+.layer-info-panel.visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: all;
+}
+
+.lip-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lip-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(var(--color-primary-rgb), 0.1);
+  border: 1px solid rgba(var(--color-primary-rgb), 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.lip-title { flex: 1; min-width: 0; }
+.lip-title h4 {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lip-title span {
+  font-size: 0.68rem;
+  color: var(--color-primary);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.lip-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--border-bright);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+  flex-shrink: 0;
+}
+.lip-close:hover { color: var(--text); background: var(--bg-hover); }
+
+.lip-body { padding: 14px 16px; }
+.lip-desc { font-size: 0.8rem; color: var(--text-dim); line-height: 1.6; margin-bottom: 14px; }
+.lip-stats { display: flex; gap: 8px; }
+
+.lip-stat {
+  flex: 1;
+  background: var(--gradient-stats);
+  border-radius: 10px;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--border-bright);
+  min-width: 0;
+}
+
+.lip-stat .s-val {
+  font-size: clamp(0.85rem, 1.2vw, 1.05rem);
+  font-weight: 800;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--color-primary);
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lip-stat .s-label {
+  font-size: 0.6rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.lip-footer {
+  padding: 10px 16px 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.lip-footer-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  box-shadow: 0 0 6px rgba(var(--color-primary-rgb), 0.45);
+  animation: livePulse 2s infinite;
+  flex-shrink: 0;
+}
+
+/* ═══════════════════════════════════════════════════
+   BREAKPOINTS
+═══════════════════════════════════════════════════ */
+
+/* ─── Ultra-wide: ≥1920px ─── */
+@media (min-width: 1920px) {
+  :root {
+    --sidebar-w: 360px;
+    --search-w: 460px;
+    --overlay-gap: 24px;
+    --info-panel-w: 340px;
+  }
+}
+
+/* ─── Large desktop: ≥1440px ─── */
+@media (min-width: 1440px) {
+  :root {
+    --sidebar-w: 340px;
+    --search-w: 420px;
+    --overlay-gap: 20px;
+    --info-panel-w: 316px;
+  }
+}
+
+/* ─── Laptop: 1024–1439px — clamp values apply, minor tightening ─── */
+@media (max-width: 1023px) {
+  :root {
+    --sidebar-w: clamp(240px, 28vw, 280px);
+    --search-w: clamp(180px, 36vw, 300px);
+    --info-panel-w: clamp(240px, 28vw, 280px);
+  }
+  .sidebar-header { padding: 16px 18px; }
+  .layer-item { padding: 12px 18px; }
+  .section-label { padding: 14px 18px 6px; }
+  .sidebar-footer { padding: 14px 18px; }
+
+  /* Show chips on tablet — sidebar is narrow so chips give quick access */
+  .layer-chips-bar { display: flex; }
+  .search-col { flex-shrink: 1; min-width: 0; }
+}
+
+/* ─── Tablet + Mobile: ≤767px ─── */
+@media (max-width: 767px) {
+  /* Off-canvas sidebar */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(85vw, 320px);
+    height: 100%;
+    height: 100dvh;
+    z-index: 100;
+    transform: translateX(-100%);
+    box-shadow: none;
+    border-right: none;
+  }
+
+  .sidebar.sidebar--open {
+    transform: translateX(0);
+    box-shadow: 4px 0 32px rgba(15, 23, 42, 0.16);
+  }
+
+  /* Show backdrop */
+  .sidebar-backdrop { display: block; }
+
+  /* Close button inside sidebar */
+  .sidebar-close-btn { display: flex; }
+  .logo { padding-right: 48px; }
+
+  /* Hamburger button in overlay-top */
+  .sidebar-hamburger { display: flex; }
+
+  /* Top overlay: align to top so search sits level with first tool button */
+  .map-overlay-top {
+    align-items: flex-start;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  /* Search column stretches to fill space between hamburger and tools */
+  .search-col {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .search-row {
+    gap: 8px;
+    align-items: center;
+  }
+
+  .search-bar {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .search-bar input { font-size: 0.84rem; }
+
+  /* Chips: already shown via ≤1023px rule, reinforce on mobile */
+  .layer-chips-bar { display: flex; }
+
+  /* Layer info panel: bottom sheet */
+  .layer-info-panel {
+    bottom: 0;
+    right: 0;
+    left: 0;
+    width: 100%;
+    max-width: none;
+    border-radius: 16px 16px 0 0;
+    max-height: 42vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    transform: translateY(100%);
+    /* safe-area bottom for iPhone notch */
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .layer-info-panel.visible {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  /* Bottom overlay: stack legend above live badge */
+  .map-overlay-bottom {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .legend-bar {
+    width: 100%;
+    border-radius: 12px;
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .live-badge { align-self: flex-end; }
+
+  /* POI cards: clamp handles width, reinforce max */
+  .map-poi-marker__card {
+    max-width: calc(100vw - 20px);
+  }
+
+  /* Toast: pin left+right, no translateX */
+  .toast {
+    left: 16px;
+    right: 16px;
+    max-width: none;
+    transform: translateY(16px);
+    white-space: normal;
+    text-align: center;
+    justify-content: center;
+  }
+  .toast.show { transform: translateY(0); }
+
+  /* Map tools: tighter gap */
+  .map-tools { gap: 5px; }
+}
+
+/* ─── Small mobile: ≤479px ─── */
+@media (max-width: 479px) {
+  :root {
+    --overlay-gap: 10px;
+    --map-poi-card-max-w: 240px;
+  }
+
+  .search-bar { padding: 8px 12px; }
+  .map-tool-btn { border-radius: 10px; }
+
+  .legend-bar { gap: 8px; padding: 8px 12px; }
+  .legend-item { font-size: 0.62rem; }
+
+  .layer-info-panel { max-height: 48vh; }
+  .lip-stats { flex-wrap: wrap; }
+  .lip-stat { min-width: calc(50% - 4px); }
+
+  .stat-box { padding: 10px; }
+  .stat-box .val { font-size: 0.95rem; }
+}
+
+/* ─── Very small: 320px ─── */
+@media (max-width: 359px) {
+  :root { --overlay-gap: 8px; }
+  .search-bar i.fa-microphone { display: none; }
+  .layer-icon-wrap { width: 36px; height: 36px; font-size: 1rem; }
+}
+
+/* ─── Landscape mobile (short viewport) ─── */
+@media (max-height: 500px) and (max-width: 900px) {
+  .layer-info-panel { max-height: 55vh; }
+  .sidebar-footer { padding: 10px 18px; }
+  .stats-grid { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .stat-box { padding: 8px; }
+  .stat-box .val { font-size: 0.88rem; }
+  .stat-box .label { font-size: 0.58rem; }
+  .sidebar-header { padding: 12px 18px; }
+  .logo { margin-bottom: 10px; }
+  .view-btn { padding: 7px 0; min-height: 36px; }
+  .map-overlay-top { top: 8px; }
+  .map-overlay-bottom { bottom: 8px; }
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+  <!-- Sidebar backdrop (mobile) -->
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+
+  <!-- Sidebar -->
+  <aside class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <!-- Close button for mobile -->
+      <button class="sidebar-close-btn" onclick="closeSidebar()" aria-label="Close menu">
+        <i class="fas fa-times"></i>
+      </button>
+      <div class="logo">
+        <img class="logo-mark" src="./Map View — Interactive Map_files/mmt-logo.png" alt="MakeMyTrip">
+        <div>
+          <div class="logo-text">Map View</div>
+          <div class="logo-sub">Phuket · Songkran 2026</div>
+        </div>
+      </div>
+      <div class="view-toggle">
+        <button class="view-btn active" id="btn2d" onclick="setView(&#39;2d&#39;)">
+          <i class="fas fa-map"></i> 2D Map
+        </button>
+        <button class="view-btn" id="btn3d" onclick="setView(&#39;3d&#39;)">
+          <i class="fas fa-cube"></i> 3D View
+        </button>
+      </div>
+    </div>
+
+    <div class="sidebar-body">
+      <div class="section-label">Safety Layers</div>
+
+      <div class="layer-item active" data-layer="heatmap" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🔥
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Crowd Density</div>
+          <div class="layer-desc">Live heatmap of crowded zones</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="layer-item" data-layer="washrooms" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🚻
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Washrooms</div>
+          <div class="layer-desc">Clean, verified facilities</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="layer-item" data-layer="transport" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🚕
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Transport</div>
+          <div class="layer-desc">Safe commute options</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="layer-item" data-layer="restaurants" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🍽
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Restaurants &amp; Cafes</div>
+          <div class="layer-desc">Women-friendly dining</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="layer-item" data-layer="emergency" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🆘
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Help Centers</div>
+          <div class="layer-desc">Emergency support nearby</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="layer-item" data-layer="accessibility" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          ♿
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Accessibility</div>
+          <div class="layer-desc">Wheelchair-friendly routes</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="section-label">Convenience</div>
+
+      <div class="layer-item active" data-layer="lockers" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.12);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🔐
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Lockers &amp; Storage</div>
+          <div class="layer-desc">Secure bag storage nearby</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="section-label">Safe Zones</div>
+
+      <div class="layer-item active" data-layer="safezones" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🛡️
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Safe Zones</div>
+          <div class="layer-desc">Verified safe areas on map</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+
+      <div class="section-label">Sonkran Area</div>
+
+      <div class="layer-item" data-layer="songkranTrail" onclick="toggleLayer(this)" style="--accent:var(--neon-green);">
+        <div class="layer-icon-wrap" style="background:rgba(40,76,255,0.1);color:var(--neon-green);">
+          <div class="icon-glow" style="background:var(--neon-green);filter:blur(8px);"></div>
+          🚶
+        </div>
+        <div class="layer-details">
+          <div class="layer-name">Festival Route</div>
+          <div class="layer-desc">ถนนกระบี่ → ถนนภูเก็ต</div>
+        </div>
+        <div class="toggle-track"></div>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="val" id="statUsers">1,257</div>
+          <div class="label">Active Users</div>
+        </div>
+        <div class="stat-box">
+          <div class="val">12</div>
+          <div class="label">Safe Zones</div>
+        </div>
+        <div class="stat-box">
+          <div class="val">7</div>
+          <div class="label">Washrooms</div>
+        </div>
+        <div class="stat-box">
+          <div class="val">5</div>
+          <div class="label">Lockers</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Map -->
+  <main class="map-panel">
+    <div id="map" class="maplibregl-map"><div class="maplibregl-canvas-container maplibregl-interactive maplibregl-touch-drag-pan maplibregl-touch-zoom-rotate"><canvas class="maplibregl-canvas" tabindex="0" aria-label="Map" role="region" width="1704" height="1840" style="width: 852px; height: 920px;"></canvas><div class="map-poi-marker maplibregl-marker maplibregl-marker-anchor-center" style="transform: translate(-50%, -50%) translate(451px, 443px) rotateX(0deg) rotateZ(0deg); opacity: 1;"><div class="map-poi-marker__card"><button type="button" class="map-poi-marker__close" aria-label="Close"><i class="fas fa-times"></i></button><div class="popup-inner">
+    <h4>Patong Central Lockers</h4>
+    <div class="popup-sub">24/7 · CCTV Monitored</div><div class="popup-row"><i class="fas fa-star" style="color:#ffe600;"></i> 4.6 ★</div><div class="popup-tag" style="background:color-mix(in srgb, var(--neon-green) 15%, transparent);color:var(--neon-green);">Secure</div><div class="popup-reviews">
+      <div class="popup-reviews-title">From women travelers</div><div class="popup-review-block">
+        <div class="popup-review-text">"Dropped bags before Songkran water fight — CCTV signs everywhere, staff on site."</div>
+        <div class="popup-review-author">Bianca</div>
+      </div><div class="popup-review-block">
+        <div class="popup-review-text">"PIN lockers worked flawlessly; got a receipt photo for peace of mind."</div>
+        <div class="popup-review-author">Yasmin</div>
+      </div></div><div class="popup-actions">
+    <a class="popup-dir-btn" href="https://www.google.com/maps/dir/?api=1&amp;destination=7.8838,98.3898" target="_blank" rel="noopener noreferrer"><i class="fas fa-directions"></i> Directions</a>
+  </div></div></div><div class="map-poi-marker__pin neon-marker" style="background: rgba(40, 76, 255, 0.133); border-color: rgb(40, 76, 255); color: rgb(40, 76, 255);"><span style="position:relative;z-index:2;">🔐</span><div class="ring" style="border-color:#284CFF;"></div></div></div><div class="map-poi-marker maplibregl-marker maplibregl-marker-anchor-center" style="transform: translate(-50%, -50%) translate(464px, 458px) rotateX(0deg) rotateZ(0deg); opacity: 1;"><div class="map-poi-marker__card"><button type="button" class="map-poi-marker__close" aria-label="Close"><i class="fas fa-times"></i></button><div class="popup-inner">
+    <h4>Bangla Rd Bag Storage</h4>
+    <div class="popup-sub">8am–12am · Staffed</div><div class="popup-row"><i class="fas fa-star" style="color:#ffe600;"></i> 4.3 ★</div><div class="popup-tag" style="background:color-mix(in srgb, var(--neon-green) 15%, transparent);color:var(--neon-green);">Staffed</div><div class="popup-reviews">
+      <div class="popup-reviews-title">From women travelers</div><div class="popup-review-block">
+        <div class="popup-review-text">"Human at counter made me feel safer than a random locker wall."</div>
+        <div class="popup-review-author">Tori</div>
+      </div><div class="popup-review-block">
+        <div class="popup-review-text">"They tagged my bag; watched them store it behind glass."</div>
+        <div class="popup-review-author">Fiona</div>
+      </div></div><div class="popup-actions">
+    <a class="popup-dir-btn" href="https://www.google.com/maps/dir/?api=1&amp;destination=7.8815,98.3918" target="_blank" rel="noopener noreferrer"><i class="fas fa-directions"></i> Directions</a>
+  </div></div></div><div class="map-poi-marker__pin neon-marker" style="background: rgba(40, 76, 255, 0.133); border-color: rgb(40, 76, 255); color: rgb(40, 76, 255);"><span style="position:relative;z-index:2;">🔐</span><div class="ring" style="border-color:#284CFF;"></div></div></div><div class="map-poi-marker maplibregl-marker maplibregl-marker-anchor-center" style="transform: translate(-50%, -50%) translate(429px, 468px) rotateX(0deg) rotateZ(0deg); opacity: 1;"><div class="map-poi-marker__card"><button type="button" class="map-poi-marker__close" aria-label="Close"><i class="fas fa-times"></i></button><div class="popup-inner">
+    <h4>Beach Drop Lockers</h4>
+    <div class="popup-sub">24/7 · Smart Lock</div><div class="popup-row"><i class="fas fa-star" style="color:#ffe600;"></i> 4.5 ★</div><div class="popup-tag" style="background:color-mix(in srgb, var(--neon-green) 15%, transparent);color:var(--neon-green);">Smart Lock</div><div class="popup-reviews">
+      <div class="popup-reviews-title">From women travelers</div><div class="popup-review-block">
+        <div class="popup-review-text">"App unlocked my locker — no key to lose in the sand."</div>
+        <div class="popup-review-author">Lexi</div>
+      </div><div class="popup-review-block">
+        <div class="popup-review-text">"Brightly lit kiosk; other women using it at the same time."</div>
+        <div class="popup-review-author">Morgan</div>
+      </div></div><div class="popup-actions">
+    <a class="popup-dir-btn" href="https://www.google.com/maps/dir/?api=1&amp;destination=7.88,98.3865" target="_blank" rel="noopener noreferrer"><i class="fas fa-directions"></i> Directions</a>
+  </div></div></div><div class="map-poi-marker__pin neon-marker" style="background: rgba(40, 76, 255, 0.133); border-color: rgb(40, 76, 255); color: rgb(40, 76, 255);"><span style="position:relative;z-index:2;">🔐</span><div class="ring" style="border-color:#284CFF;"></div></div></div><div class="map-poi-marker maplibregl-marker maplibregl-marker-anchor-center is-open" style="transform: translate(-50%, -50%) translate(481px, 448px) rotateX(0deg) rotateZ(0deg); opacity: 1;"><div class="map-poi-marker__card"><button type="button" class="map-poi-marker__close" aria-label="Close"><i class="fas fa-times"></i></button><div class="popup-inner">
+    <h4>Phuket Town Storage Hub</h4>
+    <div class="popup-sub">7am–11pm · Indoor</div><div class="popup-row"><i class="fas fa-star" style="color:#ffe600;"></i> 4.7 ★</div><div class="popup-tag" style="background:color-mix(in srgb, var(--neon-green) 15%, transparent);color:var(--neon-green);">Indoor</div><div class="popup-reviews">
+      <div class="popup-reviews-title">From women travelers</div><div class="popup-review-block">
+        <div class="popup-review-text">"AC indoor room; they wrapped my backpack — felt very legit."</div>
+        <div class="popup-review-author">Grace H.</div>
+      </div><div class="popup-review-block">
+        <div class="popup-review-text">"Left luggage for a day trip; QR code to retrieve. Smooth."</div>
+        <div class="popup-review-author">Jade</div>
+      </div></div><div class="popup-actions">
+    <a class="popup-dir-btn" href="https://www.google.com/maps/dir/?api=1&amp;destination=7.883,98.3945" target="_blank" rel="noopener noreferrer"><i class="fas fa-directions"></i> Directions</a>
+  </div></div></div><div class="map-poi-marker__pin neon-marker" style="background: rgba(40, 76, 255, 0.133); border-color: rgb(40, 76, 255); color: rgb(40, 76, 255);"><span style="position:relative;z-index:2;">🔐</span><div class="ring" style="border-color:#284CFF;"></div></div></div><div class="map-poi-marker maplibregl-marker maplibregl-marker-anchor-center" style="transform: translate(-50%, -50%) translate(436px, 432px) rotateX(0deg) rotateZ(0deg); opacity: 1;"><div class="map-poi-marker__card"><button type="button" class="map-poi-marker__close" aria-label="Close"><i class="fas fa-times"></i></button><div class="popup-inner">
+    <h4>Soi Nanai Mini Lockers</h4>
+    <div class="popup-sub">24/7 · Budget</div><div class="popup-row"><i class="fas fa-star" style="color:#ffe600;"></i> 4.0 ★</div><div class="popup-tag" style="background:color-mix(in srgb, var(--neon-green) 15%, transparent);color:var(--neon-green);">Budget</div><div class="popup-reviews">
+      <div class="popup-reviews-title">From women travelers</div><div class="popup-review-block">
+        <div class="popup-review-text">"Small lockers but perfect for phone + wallet; cheap for a few hours."</div>
+        <div class="popup-review-author">Ava</div>
+      </div><div class="popup-review-block">
+        <div class="popup-review-text">"In a lit alley next to 7-Eleven — not isolated."</div>
+        <div class="popup-review-author">Nell</div>
+      </div></div><div class="popup-actions">
+    <a class="popup-dir-btn" href="https://www.google.com/maps/dir/?api=1&amp;destination=7.8855,98.3875" target="_blank" rel="noopener noreferrer"><i class="fas fa-directions"></i> Directions</a>
+  </div></div></div><div class="map-poi-marker__pin neon-marker" style="background: rgba(40, 76, 255, 0.133); border-color: rgb(40, 76, 255); color: rgb(40, 76, 255);"><span style="position:relative;z-index:2;">🔐</span><div class="ring" style="border-color:#284CFF;"></div></div></div></div><div class="maplibregl-control-container"><div class="maplibregl-ctrl-top-left "></div><div class="maplibregl-ctrl-top-right "></div><div class="maplibregl-ctrl-bottom-left "></div><div class="maplibregl-ctrl-bottom-right "><div class="maplibregl-ctrl maplibregl-ctrl-group"><button class="maplibregl-ctrl-compass" type="button" title="Reset bearing to north" aria-label="Reset bearing to north"><span class="maplibregl-ctrl-icon" aria-hidden="true" style="transform: rotate(0deg);"></span></button></div><details class="maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-compact" open=""><summary class="maplibregl-ctrl-attrib-button" title="Toggle attribution" aria-label="Toggle attribution"></summary><div class="maplibregl-ctrl-attrib-inner"><a href="https://maplibre.org/" target="_blank">MapLibre</a> | © <a href="https://carto.com/about-carto/" target="_blank" rel="noopener">CARTO</a>, © <a href="http://www.openstreetmap.org/about/" target="_blank">OpenStreetMap</a> contributors</div></details></div></div></div>
+
+    <!-- Mode transition overlay -->
+    <div class="mode-transition" id="modeTransition">
+      <div class="spinner"></div>
+    </div>
+
+    <!-- Top overlay -->
+    <div class="map-overlay-top">
+      <!-- Search column: hamburger + search bar + layer chips -->
+      <div class="search-col">
+        <div class="search-row">
+          <!-- Hamburger: mobile only -->
+          <button class="sidebar-hamburger" onclick="openSidebar()" aria-label="Open menu">
+            <i class="fas fa-bars"></i>
+          </button>
+          <div class="search-bar">
+            <i class="fas fa-search"></i>
+            <input type="text" placeholder="Search Phuket — streets, places, zones…">
+            <i class="fas fa-microphone" style="color:var(--neon-green);cursor:pointer;opacity:0.6;"></i>
+          </div>
+        </div>
+        <!-- Layer chips: mobile/tablet only — replaces sidebar toggles -->
+        <div class="layer-chips-bar" id="layerChipsBar">
+          <button class="layer-chip active" data-layer="heatmap" onclick="tapChip(this)">🔥 Crowd Density</button>
+          <button class="layer-chip" data-layer="washrooms" onclick="tapChip(this)">🚻 Washrooms</button>
+          <button class="layer-chip" data-layer="transport" onclick="tapChip(this)">🚕 Transport</button>
+          <button class="layer-chip" data-layer="restaurants" onclick="tapChip(this)">🍽 Restaurants &amp; Cafes</button>
+          <button class="layer-chip" data-layer="emergency" onclick="tapChip(this)">🆘 Help Centers</button>
+          <button class="layer-chip" data-layer="accessibility" onclick="tapChip(this)">♿ Accessibility</button>
+          <button class="layer-chip active" data-layer="lockers" onclick="tapChip(this)">🔐 Lockers</button>
+          <button class="layer-chip active" data-layer="safezones" onclick="tapChip(this)">🛡️ Safe Zones</button>
+          <button class="layer-chip" data-layer="songkranTrail" onclick="tapChip(this)">🚶 Festival Route</button>
+        </div>
+      </div>
+      <div class="map-tools">
+        <button class="map-tool-btn" onclick="resetView()" title="Re-center"><i class="fas fa-crosshairs"></i></button>
+        <button class="map-tool-btn" onclick="map.zoomIn()" title="Zoom in"><i class="fas fa-plus"></i></button>
+        <button class="map-tool-btn" onclick="map.zoomOut()" title="Zoom out"><i class="fas fa-minus"></i></button>
+        <button class="map-tool-btn" onclick="rotateMap()" title="Rotate"><i class="fas fa-sync-alt"></i></button>
+      </div>
+    </div>
+
+    <!-- Bottom overlay -->
+    <div class="map-overlay-bottom">
+      <div class="legend-bar">
+        <div class="legend-item"><div class="legend-dot" style="background:#00FF87;color:#00FF87;"></div> Low crowd</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#FF7B16;color:#FF7B16;"></div> Moderate</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#CC008B;color:#CC008B;"></div> High density</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ED0A0E;color:#ED0A0E;"></div> Avoid</div>
+      </div>
+      <div class="live-badge">
+        <div class="live-dot"></div>
+        <span>Live · Updated <span id="liveTime">30s ago</span></span>
+      </div>
+    </div>
+
+    <!-- Layer Info Panel -->
+    <div class="layer-info-panel visible" id="layerInfoPanel">
+      <div class="lip-header">
+        <div class="lip-icon" id="lipIcon">🔐</div>
+        <div class="lip-title">
+          <h4 id="lipName">Lockers &amp; Storage</h4>
+          <span id="lipStatus">Active</span>
+        </div>
+        <button class="lip-close" onclick="closeInfoPanel()"><i class="fas fa-times"></i></button>
+      </div>
+      <div class="lip-body">
+        <p class="lip-desc" id="lipDesc">Verified secure locker facilities and luggage storage points. Enjoy the festival hands-free with 24/7 CCTV-monitored, smart-lock storage.</p>
+        <div class="lip-stats" id="lipStats">
+    <div class="lip-stat">
+      <div class="s-val">5</div>
+      <div class="s-label">Locations</div>
+    </div>
+  
+    <div class="lip-stat">
+      <div class="s-val">24/7</div>
+      <div class="s-label">Open</div>
+    </div>
+  
+    <div class="lip-stat">
+      <div class="s-val">4.4★</div>
+      <div class="s-label">Avg rating</div>
+    </div>
+  </div>
+      </div>
+      <div class="lip-footer">
+        <div class="lip-footer-dot"></div>
+        <span id="lipFooter">All facilities CCTV monitored</span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"><span>🔐</span> Lockers &amp; Storage layer enabled</div>
+
+<script>
+// ═══════════════════════════════════
+// SIDEBAR (mobile drawer)
+// ═══════════════════════════════════
+function openSidebar() {
+  document.getElementById('sidebar').classList.add('sidebar--open');
+  document.getElementById('sidebarBackdrop').classList.add('visible');
+}
+
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('sidebar--open');
+  document.getElementById('sidebarBackdrop').classList.remove('visible');
+}
+
+document.getElementById('sidebarBackdrop').addEventListener('click', closeSidebar);
+
+// Close sidebar on layer toggle (mobile UX)
+function handleLayerItemClick(el) {
+  if (window.matchMedia('(max-width: 767px)').matches) {
+    setTimeout(closeSidebar, 200);
+  }
+  toggleLayer(el);
+}
+
+// ═══════════════════════════════════
+// CONFIG
+// ═══════════════════════════════════
+const PHUKET = { lng: 98.3923, lat: 7.8804 };
+let currentView = '2d';
+
+// ═══════════════════════════════════
+// MAP INIT
+// ═══════════════════════════════════
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json',
+  center: [PHUKET.lng, PHUKET.lat],
+  zoom: 14.5,
+  pitch: 0,
+  bearing: 0,
+  antialias: true
+});
+
+map.addControl(new maplibregl.NavigationControl({ showCompass: true, showZoom: false }), 'bottom-right');
+
+/** Close anchored POI cards when the map canvas is clicked (not marker overlays). */
+function closeAllPoiMarkerCards() {
+  document.querySelectorAll('.map-poi-marker.is-open').forEach(el => el.classList.remove('is-open'));
+}
+map.on('click', closeAllPoiMarkerCards);
+
+// Wait for map load then add layers
+map.on('load', () => {
+  // 3D buildings source
+  if (!map.getSource('openmaptiles')) {
+    map.addSource('openmaptiles', {
+      type: 'vector',
+      url: 'https://api.maptiler.com/tiles/v3/tiles.json?key=get_your_own_OpIi9ZULNHzrESv6T2vL'
+    });
+  }
+
+  map.addLayer({
+    id: '3d-buildings',
+    source: 'carto',
+    'source-layer': 'building',
+    type: 'fill-extrusion',
+    minzoom: 14,
+    paint: {
+      'fill-extrusion-color': [
+        'interpolate', ['linear'], ['get', 'render_height'],
+        0, '#1a1a28', 20, '#22223a', 60, '#2a2a45'
+      ],
+      'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8],
+      'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+      'fill-extrusion-opacity': 0
+    }
+  });
+
+  // Heatmap
+  map.addSource('crowd-heat', { type: 'geojson', data: makeHeatGeoJSON() });
+  map.addLayer({
+    id: 'crowd-heatmap',
+    type: 'heatmap',
+    source: 'crowd-heat',
+    paint: {
+      'heatmap-weight': ['get', 'intensity'],
+      'heatmap-intensity': 1.8,
+      'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 12, 20, 16, 40],
+      'heatmap-color': [
+        'interpolate', ['linear'], ['heatmap-density'],
+        0, 'rgba(0,0,0,0)',
+        0.15, 'rgba(0, 255, 135, 0.38)',
+        0.38, 'rgba(255, 123, 22, 0.48)',
+        0.62, 'rgba(204, 0, 139, 0.55)',
+        0.82, 'rgba(237, 10, 14, 0.62)',
+        1, 'rgba(237, 10, 14, 0.78)'
+      ],
+      'heatmap-opacity': 0.85
+    }
+  });
+
+  // Safe zones
+  map.addSource('safe-zones', { type: 'geojson', data: makeSafeZoneGeoJSON() });
+  map.addLayer({
+    id: 'safe-zones-fill', type: 'fill', source: 'safe-zones',
+    paint: { 'fill-color': 'rgba(40, 76, 255, 0.08)', 'fill-opacity': 0 }
+  });
+  map.addLayer({
+    id: 'safe-zones-line', type: 'line', source: 'safe-zones',
+    paint: { 'line-color': '#284CFF', 'line-width': 2, 'line-dasharray': [3, 3], 'line-opacity': 0 }
+  });
+
+  // Accessibility route
+  map.addSource('access-route', { type: 'geojson', data: makeAccessRouteGeoJSON() });
+  map.addLayer({
+    id: 'access-route-line', type: 'line', source: 'access-route',
+    paint: { 'line-color': '#284CFF', 'line-width': 4, 'line-dasharray': [2, 2], 'line-opacity': 0 }
+  });
+
+  // Festival Route (Songkran Walk)
+  map.addSource('songkran-walk', { type: 'geojson', data: makeSongkranWalkGeoJSON() });
+  map.addLayer({
+    id: 'songkran-walk-casing', type: 'line', source: 'songkran-walk',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#FFFFFF', 'line-width': 9, 'line-opacity': 0 }
+  });
+  map.addLayer({
+    id: 'songkran-walk-line', type: 'line', source: 'songkran-walk',
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#284CFF', 'line-width': 4, 'line-opacity': 0 }
+  });
+
+  showToast('🔥', 'Crowd Density layer active');
+  showInfoPanel('heatmap');
+});
+
+// ═══════════════════════════════════
+// DATA
+// ═══════════════════════════════════
+const heatPoints = [
+  [98.3891, 7.8841, 0.9],[98.3900, 7.8835, 0.85],[98.3895, 7.8830, 0.8],
+  [98.3888, 7.8828, 0.75],[98.3885, 7.8845, 0.7],[98.3910, 7.8838, 0.65],
+  [98.3878, 7.8850, 0.6],[98.3905, 7.8825, 0.55],[98.3900, 7.8820, 0.5],
+  [98.3915, 7.8842, 0.7],[98.3905, 7.8848, 0.6],[98.3880, 7.8832, 0.65],
+  [98.3930, 7.8810, 1.0],[98.3935, 7.8808, 0.95],[98.3928, 7.8812, 0.9],
+  [98.3932, 7.8806, 0.85],[98.3938, 7.8814, 0.8],[98.3925, 7.8809, 0.75],
+  [98.3940, 7.8803, 0.7],[98.3942, 7.8815, 0.65],
+  [98.3860, 7.8780, 0.7],[98.3855, 7.8775, 0.65],[98.3865, 7.8785, 0.6],
+  [98.3858, 7.8770, 0.5],[98.3870, 7.8790, 0.55],
+  [98.3960, 7.8825, 0.5],[98.3970, 7.8830, 0.45],[98.3955, 7.8820, 0.4],
+  [98.3965, 7.8835, 0.35],[98.3975, 7.8818, 0.3],
+];
+
+function makeHeatGeoJSON() {
+  return {
+    type: 'FeatureCollection',
+    features: heatPoints.map(p => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [p[0], p[1]] },
+      properties: { intensity: p[2] }
+    }))
+  };
+}
+
+const safeZoneCoords = [
+  { center: [98.387, 7.8870], radius: 0.003, name: 'Temple Safe Zone' },
+  { center: [98.395, 7.882], radius: 0.0025, name: 'Town Square Zone' },
+  { center: [98.384, 7.879], radius: 0.002, name: 'Beach Safety Zone' },
+];
+
+function makeSafeZoneGeoJSON() {
+  const features = safeZoneCoords.map(z => {
+    const coords = [];
+    for (let i = 0; i <= 64; i++) {
+      const angle = (i / 64) * Math.PI * 2;
+      coords.push([z.center[0] + z.radius * Math.cos(angle), z.center[1] + z.radius * Math.sin(angle)]);
+    }
+    return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [coords] }, properties: { name: z.name } };
+  });
+  return { type: 'FeatureCollection', features };
+}
+
+function makeAccessRouteGeoJSON() {
+  return {
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [98.3900, 7.8835],[98.3905, 7.8830],[98.3912, 7.8825],
+          [98.3918, 7.8820],[98.3925, 7.8815],[98.3928, 7.8810]
+        ]
+      }
+    }, {
+      type: 'Feature',
+      geometry: {
+        type: 'LineString',
+        coordinates: [
+          [98.3870, 7.8845],[98.3880, 7.8840],[98.3890, 7.8838],[98.3900, 7.8835]
+        ]
+      }
+    }]
+  };
+}
+
+/** Festival Route — OSRM foot route, ถนนกระบี่ → ถนนภูเก็ต, Phuket Old Town. */
+const SONGKRAN_WALK_COORDS = [
+  [98.383551,7.885089],[98.383801,7.885105],[98.384105,7.88511],[98.384608,7.885118],
+  [98.384676,7.885118],[98.38522,7.885163],[98.385226,7.885208],[98.385313,7.885789],
+  [98.385407,7.88635],[98.385441,7.886565],[98.385556,7.88655],[98.387054,7.886352],
+  [98.387504,7.886292],[98.387571,7.886283],[98.387646,7.886273],[98.38775,7.886245],
+  [98.388356,7.886067],[98.3885,7.886028],[98.388631,7.886001],[98.388855,7.885986],
+  [98.389179,7.88597],[98.389575,7.885943],[98.389753,7.88593],[98.38986,7.885926],
+  [98.390049,7.885918],[98.390229,7.885918],[98.390414,7.885929],[98.390541,7.885943],
+  [98.39058,7.885812],[98.390695,7.885424],[98.390716,7.885355],[98.390763,7.88514],
+  [98.390769,7.885078],[98.390804,7.884735],[98.390807,7.884712],[98.390813,7.884662],
+  [98.390816,7.884559],[98.390844,7.883781],[98.390847,7.883689],[98.39085,7.883601],
+  [98.390853,7.883459],[98.390853,7.88343],[98.390857,7.883225],[98.39086,7.88302],
+  [98.390869,7.8829],[98.390874,7.882857],[98.390942,7.882715],[98.390974,7.882654],
+  [98.391151,7.882309],[98.391272,7.882075],[98.391285,7.882049],[98.391538,7.881573],
+  [98.391711,7.881249],[98.391869,7.880935]
+];
+
+function makeSongkranWalkGeoJSON() {
+  return {
+    type: 'FeatureCollection',
+    features: [{
+      type: 'Feature',
+      properties: { name: 'Festival Route' },
+      geometry: { type: 'LineString', coordinates: SONGKRAN_WALK_COORDS }
+    }]
+  };
+}
+
+const markerData = {
+  washrooms: [
+    { lng:98.3895,lat:7.8835,name:'Patong Public Washroom',sub:'Community Verified',rating:'4.2 ★',tag:'Clean',tagColor:'var(--neon-green)',femaleReviews:[{name:'Ananya T.',text:'Very clean and well lit at night. I went during Songkran and staff were visible nearby — felt safe alone.'},{name:'Sarah K.',text:'Short wait, soap and paper stocked. Other women in line; easy to spot on the map.'}]},
+    { lng:98.3920,lat:7.8810,name:'Bangla Plaza Restroom',sub:'Community Verified',rating:'3.8 ★',tag:'Moderate',tagColor:'var(--neon-green)',femaleReviews:[{name:'Mei L.',text:'Busy area but OK if you go early. I\'d pair it with a friend after midnight.'},{name:'Priya M.',text:'Acceptable for a quick stop; prefer the mall ones nearby when it\'s packed.'}]},
+    { lng:98.3870,lat:7.8795,name:'Beach Road Facility',sub:'Community Verified',rating:'4.5 ★',tag:'Excellent',tagColor:'var(--neon-green)',femaleReviews:[{name:'Elena R.',text:'Best I used near the beach — modern, attended, and easy to rinse off after water fights.'},{name:'Yuki',text:'Felt secure; entrance is off the main strip so less chaos.'}]},
+    { lng:98.3910,lat:7.8855,name:'Central Patong WC',sub:'Verified',rating:'4.0 ★',tag:'Clean',tagColor:'var(--neon-green)',femaleReviews:[{name:'Fatima A.',text:'Inside the mall vibe — AC and security. Good for changing clothes.'},{name:'Chloe',text:'Signage clear; no awkward alleys to walk through.'}]},
+    { lng:98.3950,lat:7.8825,name:'Phuket Town Mall',sub:'Verified',rating:'4.7 ★',tag:'Excellent',tagColor:'var(--neon-green)',femaleReviews:[{name:'Nadia',text:'Top pick — spotless, family-friendly, plenty of other women around.'},{name:'Laura B.',text:'Longer trip from Patong but worth it for peace of mind on hectic days.'}]},
+    { lng:98.3855,lat:7.8780,name:'Beachfront Restroom',sub:'Pending verification',rating:'3.5 ★',tag:'Moderate',tagColor:'var(--neon-green)',femaleReviews:[{name:'Hannah',text:'Basic but fine in daylight; I\'d avoid solo very late.'},{name:'Aisha',text:'Sand everywhere but staff refill during festival — OK for a quick visit.'}]},
+    { lng:98.3880,lat:7.8860,name:'Soi Nanai Facility',sub:'Verified',rating:'4.1 ★',tag:'Clean',tagColor:'var(--neon-green)',femaleReviews:[{name:'Rina S.',text:'Quiet soi, no sketchy approach. Lock on stall worked; would use again.'},{name:'Kate M.',text:'Verified badge matched reality — cleaner than expected for the area.'}]},
+  ],
+  transport: [
+    { lng:98.3905,lat:7.8840,name:'SafeRide Taxi Stand',sub:'Taxi · ~3 min wait',tag:'Verified Driver',tagColor:'var(--neon-green)',femaleReviews:[{name:'Julia P.',text:'Driver photo matched the app; shared trip with a friend and felt totally fine.'},{name:'Sofia',text:'Wait was short; car was tracked the whole way back to the hotel.'}]},
+    { lng:98.3880,lat:7.8800,name:'Women-Only Shuttle',sub:'Shuttle · ~8 min wait',tag:'Women-Only',tagColor:'var(--neon-green)',femaleReviews:[{name:'Amira K.',text:'Lifesaver after midnight — only women on board and a clear route.'},{name:'Lin',text:'Driver announced stops; AC and working seatbelts. Highly recommend.'}]},
+    { lng:98.3935,lat:7.8820,name:'Patong Tuk-Tuk Hub',sub:'Tuk-Tuk · ~2 min wait',tag:'GPS Tracked',tagColor:'var(--neon-green)',femaleReviews:[{name:'Emma W.',text:'Price shown upfront on the board; ride tracked on my phone the whole time.'},{name:'Diego & Maria',text:'We split a tuk-tuk from here — felt safer than random street hail.'}]},
+    { lng:98.3920,lat:7.8860,name:'GrabCar Pickup Point',sub:'Rideshare · ~5 min wait',tag:'Verified',tagColor:'var(--neon-green)',femaleReviews:[{name:'Tanya',text:'Designated zone means no wandering side streets to find your car.'},{name:'Olivia',text:'Waited with other travelers; driver confirmed my name before I got in.'}]},
+    { lng:98.3860,lat:7.8770,name:'Beach Shuttle Stop',sub:'Shuttle · ~10 min wait',tag:'Tracked',tagColor:'var(--neon-green)',femaleReviews:[{name:'Nina H.',text:'Shuttle driver was professional; route sticks to main roads — relaxing after a long day.'},{name:'Beth',text:'Good option if you\'re tired; tracking link worked on WhatsApp.'}]},
+    { lng:98.3960,lat:7.8845,name:'Airport Bus Station',sub:'Bus · ~15 min wait',tag:'Public',tagColor:'var(--neon-green)',femaleReviews:[{name:'Karen L.',text:'Cheap and busy but well-lit terminal; sat near other women travelers.'},{name:'Zoe',text:'Signs in English; staff helped with luggage. Felt OK solo in daytime.'}]},
+  ],
+  restaurants: [
+    { lng:98.3910,lat:7.8832,name:'Bloom Café & Kitchen',sub:'Thai-Fusion · 4.6 ★',tag:'Women-Owned',tagColor:'var(--neon-green)',femaleReviews:[{name:'Maya D.',text:'Owner checked in personally — staff respected boundaries, great solo dinner spot.'},{name:'Irene',text:'Bright interior, easy exit to main road. Would book again for Songkran.'}]},
+    { lng:98.3890,lat:7.8815,name:'Orchid Garden Bistro',sub:'Vegetarian · 4.8 ★',tag:'Safe Space',tagColor:'var(--neon-green)',femaleReviews:[{name:'Sana',text:'Quiet garden seating; other women dining alone — zero hassle.'},{name:'Helen T.',text:'Staff walked me to a taxi after dark without being asked. Thoughtful.'}]},
+    { lng:98.3900,lat:7.8850,name:'Siam Spice House',sub:'Thai · 4.3 ★',tag:'Family-Friendly',tagColor:'var(--neon-green)',femaleReviews:[{name:'Jess',text:'Families everywhere so vibe felt safe; portions huge, fair prices.'},{name:'Monica',text:'Corner table with view of the street — I liked being able to see the door.'}]},
+    { lng:98.3870,lat:7.8805,name:'Seabreeze Lounge',sub:'Seafood · 4.5 ★',tag:'Well-Lit',tagColor:'var(--neon-green)',femaleReviews:[{name:'Alina',text:'All glass front — well lit at night, staff attentive without hovering.'},{name:'Rachel',text:'Seafood was fresh; walked back to hotel along lit beach path after.'}]},
+    { lng:98.3945,lat:7.8838,name:'Chai & Co.',sub:'Cafe · 4.7 ★',tag:'Women-Owned',tagColor:'var(--neon-green)',femaleReviews:[{name:'Vera',text:'Cozy cafe, female baristas — great for laptop work and coffee between events.'},{name:'Kim',text:'Bathroom inside venue; didn\'t have to leave the building. Small thing but matters.'}]},
+    { lng:98.3910,lat:7.8790,name:'Lemongrass Kitchen',sub:'Thai · 4.4 ★',tag:'Staff Vetted',tagColor:'var(--neon-green)',femaleReviews:[{name:'Diana F.',text:'Staff training shows — polite, professional, quick service when busy.'},{name:'Leah',text:'Spice level explained clearly; no pressure to order drinks. Comfortable meal.'}]},
+  ],
+  emergency: [
+    { lng:98.3930,lat:7.8822,name:'Tourist Police Station',sub:'Police · 24/7',extra:'📞 1155',tag:'Emergency',tagColor:'var(--neon-green)',femaleReviews:[{name:'Official tip',text:'Save 1155 in your phone. Officers here speak English and assist tourists daily.'},{name:'Traveler note',text:'I reported a lost phone; process was calm and they had a female officer on duty.'}]},
+    { lng:98.3870,lat:7.8850,name:'Patong Hospital',sub:'Hospital · 24/7',extra:'📞 076-342633',tag:'Medical',tagColor:'var(--neon-green)',femaleReviews:[{name:'Nurse-led review',text:'ER entrance is clearly marked; international desk helps with insurance paperwork.'},{name:'Lina C.',text:'I went for dehydration during Songkran — staff were kind and fast.'}]},
+    { lng:98.3905,lat:7.8805,name:"Women's Help Center",sub:'Helpline · 24/7',extra:'📞 1300',tag:'Women-Only',tagColor:'var(--neon-green)',femaleReviews:[{name:'Anonymous',text:'Called 1300 from a cafe — counselor stayed on the line until I felt safe to leave.'},{name:'Community',text:'Trained responders; they can coordinate with police or hospital if you need.'}]},
+    { lng:98.3940,lat:7.8870,name:'Safe Zone — Temple',sub:'Safe Zone · During festival',tag:'Safe Zone',tagColor:'var(--neon-green)',femaleReviews:[{name:'Ploy',text:'Temple grounds felt peaceful when streets were wild — volunteers offered water.'},{name:'Anna B.',text:'Met other women travelers here; good landmark if you split from your group.'}]},
+    { lng:98.3880,lat:7.8790,name:'Beach Safety Post',sub:'Lifeguard · 6am–8pm',extra:'📞 076-340444',tag:'Lifeguard',tagColor:'var(--neon-green)',femaleReviews:[{name:'Surfer mom',text:'Kids and I knew where to go if someone got separated — tower is obvious.'},{name:'Tara',text:'First aid kit visible; lifeguards flagged rough currents clearly.'}]},
+  ],
+  accessibility: [
+    { lng:98.3900,lat:7.8835,name:'Wheelchair Ramp — Beach Access',sub:'Ramp',tag:'Accessible',tagColor:'var(--neon-green)',femaleReviews:[{name:'Debbie (wheelchair user)',text:'Slope is gentle enough; my partner didn\'t have to lift the chair at the top.'},{name:'Maria G.',text:'Saw a mom with stroller use same ramp — wide and non-slip when wet.'}]},
+    { lng:98.3925,lat:7.8820,name:'Step-Free Route to Bangla',sub:'Route',tag:'Step-Free',tagColor:'var(--neon-green)',femaleReviews:[{name:'Jo',text:'Map matched reality — no surprise steps. Saved my knees during Songkran crowds.'},{name:'Samira',text:'Pushed luggage through here; route avoids the steepest alleys.'}]},
+    { lng:98.3880,lat:7.8810,name:'Accessible Parking Zone',sub:'Parking',tag:'Accessible',tagColor:'var(--neon-green)',femaleReviews:[{name:'Carla',text:'Blue-badge spaces actually enforced; attendant helped when it was full.'},{name:'Renee',text:'Flat path from car to sidewalk — rare in this neighborhood.'}]},
+    { lng:98.3915,lat:7.8855,name:'Elevator Access — Mall',sub:'Elevator',tag:'Accessible',tagColor:'var(--neon-green)',femaleReviews:[{name:'Pat',text:'Elevator is large; braille on buttons. Mall security nearby 24/7.'},{name:'Wei',text:'Avoided stairs with heavy bags; elevator went straight to food court.'}]},
+    { lng:98.3950,lat:7.8800,name:'Audio Navigation Point',sub:'Audio Guide',tag:'Audio',tagColor:'var(--neon-green)',femaleReviews:[{name:'Blind traveler collective',text:'Audio cues clear in English; tactile strip leads to the crossing.'},{name:'Ingrid',text:'Low vision — high-contrast signage plus audio made this crossing less stressful.'}]},
+  ],
+  lockers: [
+    { lng:98.3898,lat:7.8838,name:'Patong Central Lockers',sub:'24/7 · CCTV Monitored',rating:'4.6 ★',tag:'Secure',tagColor:'var(--neon-green)',femaleReviews:[{name:'Bianca',text:'Dropped bags before Songkran water fight — CCTV signs everywhere, staff on site.'},{name:'Yasmin',text:'PIN lockers worked flawlessly; got a receipt photo for peace of mind.'}]},
+    { lng:98.3918,lat:7.8815,name:'Bangla Rd Bag Storage',sub:'8am–12am · Staffed',rating:'4.3 ★',tag:'Staffed',tagColor:'var(--neon-green)',femaleReviews:[{name:'Tori',text:'Human at counter made me feel safer than a random locker wall.'},{name:'Fiona',text:'They tagged my bag; watched them store it behind glass.'}]},
+    { lng:98.3865,lat:7.8800,name:'Beach Drop Lockers',sub:'24/7 · Smart Lock',rating:'4.5 ★',tag:'Smart Lock',tagColor:'var(--neon-green)',femaleReviews:[{name:'Lexi',text:'App unlocked my locker — no key to lose in the sand.'},{name:'Morgan',text:'Brightly lit kiosk; other women using it at the same time.'}]},
+    { lng:98.3945,lat:7.8830,name:'Phuket Town Storage Hub',sub:'7am–11pm · Indoor',rating:'4.7 ★',tag:'Indoor',tagColor:'var(--neon-green)',femaleReviews:[{name:'Grace H.',text:'AC indoor room; they wrapped my backpack — felt very legit.'},{name:'Jade',text:'Left luggage for a day trip; QR code to retrieve. Smooth.'}]},
+    { lng:98.3875,lat:7.8855,name:'Soi Nanai Mini Lockers',sub:'24/7 · Budget',rating:'4.0 ★',tag:'Budget',tagColor:'var(--neon-green)',femaleReviews:[{name:'Ava',text:'Small lockers but perfect for phone + wallet; cheap for a few hours.'},{name:'Nell',text:'In a lit alley next to 7-Eleven — not isolated.'}]},
+  ]
+};
+
+const layerConfig = {
+  heatmap:       { emoji: '🔥', color: '#284CFF', name: 'Crowd Density' },
+  washrooms:     { emoji: '🚻', color: '#284CFF', name: 'Washrooms' },
+  transport:     { emoji: '🚕', color: '#284CFF', name: 'Transport' },
+  restaurants:   { emoji: '🍽', color: '#284CFF', name: 'Restaurants' },
+  emergency:     { emoji: '🆘', color: '#284CFF', name: 'Help Centers' },
+  accessibility: { emoji: '♿', color: '#284CFF', name: 'Accessibility' },
+  lockers:       { emoji: '🔐', color: '#284CFF', name: 'Lockers & Storage' },
+  safezones:     { emoji: '🛡️', color: '#284CFF', name: 'Safe Zones' },
+  songkranTrail: { emoji: '🚶', color: '#284CFF', name: 'Festival Route' },
+};
+
+// ═══════════════════════════════════
+// MARKER MANAGEMENT
+// ═══════════════════════════════════
+const markerGroups = {};
+
+/**
+ * POI marker: single wrapper, geographic anchor = circle center (Marker anchor: center).
+ * Card uses shared CSS: left 50%, bottom calc(100% + gap), translateX(-50%).
+ */
+function createPoiMarker(emoji, color, d) {
+  const root = document.createElement('div');
+  root.className = 'map-poi-marker';
+
+  const card = document.createElement('div');
+  card.className = 'map-poi-marker__card';
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'map-poi-marker__close';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.innerHTML = '<i class="fas fa-times"></i>';
+  card.appendChild(closeBtn);
+
+  const frag = document.createElement('div');
+  frag.innerHTML = makePopupHTML(d);
+  while (frag.firstChild) card.appendChild(frag.firstChild);
+
+  const pin = document.createElement('div');
+  pin.className = 'map-poi-marker__pin neon-marker';
+  pin.style.cssText = `background:${color}22;border-color:${color};color:${color};`;
+  pin.innerHTML = `<span style="position:relative;z-index:2;">${emoji}</span><div class="ring" style="border-color:${color};"></div>`;
+
+  root.appendChild(card);
+  root.appendChild(pin);
+
+  pin.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const wasOpen = root.classList.contains('is-open');
+    closeAllPoiMarkerCards();
+    if (!wasOpen) root.classList.add('is-open');
+  });
+
+  card.addEventListener('click', (e) => e.stopPropagation());
+
+  closeBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    root.classList.remove('is-open');
+  });
+
+  return root;
+}
+
+function escapeHtml(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function makePopupHTML(d) {
+  const dirUrl = `https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lng}`;
+  const reviews = d.femaleReviews || [];
+  let html = `<div class="popup-inner">
+    <h4>${escapeHtml(d.name)}</h4>
+    <div class="popup-sub">${escapeHtml(d.sub)}</div>`;
+  if (d.rating) html += `<div class="popup-row"><i class="fas fa-star" style="color:#ffe600;"></i> ${escapeHtml(d.rating)}</div>`;
+  if (d.extra) html += `<div class="popup-row" style="font-weight:700;color:var(--color-primary);">${escapeHtml(d.extra)}</div>`;
+  if (d.tag) html += `<div class="popup-tag" style="background:color-mix(in srgb, ${d.tagColor} 15%, transparent);color:${d.tagColor};">${escapeHtml(d.tag)}</div>`;
+
+  if (reviews.length > 0) {
+    html += `<div class="popup-reviews">
+      <div class="popup-reviews-title">From women travelers</div>`;
+    reviews.forEach(r => {
+      html += `<div class="popup-review-block">
+        <div class="popup-review-text">"${escapeHtml(r.text)}"</div>
+        <div class="popup-review-author">${escapeHtml(r.name)}</div>
+      </div>`;
+    });
+    html += '</div>';
+  }
+
+  html += `<div class="popup-actions">
+    <a class="popup-dir-btn" href="${dirUrl}" target="_blank" rel="noopener noreferrer"><i class="fas fa-directions"></i> Directions</a>
+  </div></div>`;
+  return html;
+}
+
+function addMarkerGroup(layerName) {
+  const items = markerData[layerName];
+  if (!items) return;
+  const cfg = layerConfig[layerName];
+  const markers = [];
+  items.forEach(d => {
+    const el = createPoiMarker(cfg.emoji, cfg.color, d);
+    const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+      .setLngLat([d.lng, d.lat])
+      .addTo(map);
+    markers.push(marker);
+  });
+  markerGroups[layerName] = markers;
+}
+
+function removeMarkerGroup(layerName) {
+  if (markerGroups[layerName]) {
+    markerGroups[layerName].forEach(m => m.remove());
+    delete markerGroups[layerName];
+  }
+}
+
+function addFestivalRouteEndpointMarkers() {
+  removeFestivalRouteEndpointMarkers();
+  const cfg = layerConfig.songkranTrail;
+  const startCoord = SONGKRAN_WALK_COORDS[0];
+  const endCoord = SONGKRAN_WALK_COORDS[SONGKRAN_WALK_COORDS.length - 1];
+  const start = {
+    lng: startCoord[0], lat: startCoord[1],
+    name: 'ถนนกระบี่ (Krabi Road)', sub: 'Festival Route · Start',
+    tag: 'Start', tagColor: 'var(--color-primary)',
+    femaleReviews: [{ name: 'Route tip', text: 'Start here on Krabi Road and follow the blue line east through Old Town — stay on marked roads and watch for stewards during Songkran.' }]
+  };
+  const end = {
+    lng: endCoord[0], lat: endCoord[1],
+    name: 'ถนนภูเก็ต (Phuket Road)', sub: 'Festival Route · End',
+    tag: 'End', tagColor: 'var(--color-primary)',
+    femaleReviews: [{ name: 'Route tip', text: 'Finish near Phuket Road. From the roundabout area you can branch toward cafés, shophouses, or exits to the rest of the heritage quarter.' }]
+  };
+  const markers = [];
+  [start, end].forEach(d => {
+    const el = createPoiMarker('📍', cfg.color, d);
+    markers.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([d.lng, d.lat]).addTo(map));
+  });
+  markerGroups.songkranTrailPins = markers;
+}
+
+function removeFestivalRouteEndpointMarkers() {
+  if (markerGroups.songkranTrailPins) {
+    markerGroups.songkranTrailPins.forEach(m => m.remove());
+    delete markerGroups.songkranTrailPins;
+  }
+}
+
+// ═══════════════════════════════════
+// LAYER TOGGLE
+// ═══════════════════════════════════
+const activeLayers = new Set(['heatmap']);
+let toastTimeout;
+
+function showToast(icon, text) {
+  const t = document.getElementById('toast');
+  t.innerHTML = `<span>${icon}</span> ${text}`;
+  t.classList.add('show');
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function toggleLayer(el) {
+  const name = el.dataset.layer;
+  const isNowActive = el.classList.toggle('active');
+  const cfg = layerConfig[name];
+
+  if (isNowActive) {
+    activeLayers.add(name);
+    enableLayer(name);
+    showToast(cfg.emoji, `${cfg.name} layer enabled`);
+    showInfoPanel(name);
+  } else {
+    activeLayers.delete(name);
+    disableLayer(name);
+    showToast(cfg.emoji, `${cfg.name} layer disabled`);
+    const remaining = [...activeLayers];
+    if (remaining.length > 0) showInfoPanel(remaining[remaining.length - 1]);
+    else closeInfoPanel();
+  }
+
+  syncLayerChips();
+}
+
+/** Sync chip active state to match the activeLayers set. */
+function syncLayerChips() {
+  document.querySelectorAll('.layer-chip').forEach(chip => {
+    chip.classList.toggle('active', activeLayers.has(chip.dataset.layer));
+  });
+}
+
+/**
+ * Chip tap handler — delegates to the matching sidebar item so toggleLayer()
+ * runs once and keeps sidebar + chips in sync.
+ */
+function tapChip(chipEl) {
+  const layerName = chipEl.dataset.layer;
+  const sidebarItem = document.querySelector(`.layer-item[data-layer="${layerName}"]`);
+  if (sidebarItem) {
+    toggleLayer(sidebarItem);
+  }
+}
+
+// ═══════════════════════════════════
+// LAYER INFO PANEL
+// ═══════════════════════════════════
+const layerInfoData = {
+  heatmap: {
+    desc: 'Real-time crowd density mapped from anonymised mobile signals across Phuket. Hotter zones indicate higher footfall — plan your route to avoid the busiest areas during Songkran.',
+    stats: [{ val: '1,247', label: 'Users tracked' }, { val: 'HIGH', label: 'Bangla Rd' }, { val: 'LOW', label: 'Old Town' }],
+    footer: 'Heatmap refreshes every 30 seconds'
+  },
+  washrooms: {
+    desc: 'Community-verified washrooms rated for cleanliness, safety, and accessibility by real women travelers. Tap any marker for a rating breakdown and directions.',
+    stats: [{ val: '7', label: 'Nearby' }, { val: '4.3★', label: 'Avg rating' }, { val: '5', label: 'Verified' }],
+    footer: 'Ratings verified by community'
+  },
+  transport: {
+    desc: 'Verified taxis, women-only shuttles, and GPS-tracked tuk-tuks. Every driver is background-checked. Tap a marker to see wait time and safety badge.',
+    stats: [{ val: '6', label: 'Stops nearby' }, { val: '~4 min', label: 'Avg wait' }, { val: '1', label: 'Women-only' }],
+    footer: 'All drivers GPS tracked live'
+  },
+  restaurants: {
+    desc: 'Curated dining spots rated for comfort, safety, and inclusivity. Includes women-owned venues, well-lit spaces, and staff-vetted establishments.',
+    stats: [{ val: '6', label: 'Nearby' }, { val: '4.5★', label: 'Avg rating' }, { val: '2', label: 'Women-owned' }],
+    footer: 'Curated by Map View community'
+  },
+  emergency: {
+    desc: 'Nearest police stations, hospitals, women\'s helplines, and designated safe zones. One-tap calling and walking directions available 24/7.',
+    stats: [{ val: '5', label: 'Centers' }, { val: '24/7', label: 'Available' }, { val: '1155', label: 'Helpline' }],
+    footer: 'Emergency services on standby'
+  },
+  accessibility: {
+    desc: 'Step-free paths, wheelchair ramps, elevators, and audio navigation points across the festival zone. All routes are verified for mobility-assisted travel.',
+    stats: [{ val: '5', label: 'Points' }, { val: '2', label: 'Routes' }, { val: '100%', label: 'Step-free' }],
+    footer: 'Accessibility data community-verified'
+  },
+  lockers: {
+    desc: 'Verified secure locker facilities and luggage storage points. Enjoy the festival hands-free with 24/7 CCTV-monitored, smart-lock storage.',
+    stats: [{ val: '5', label: 'Locations' }, { val: '24/7', label: 'Open' }, { val: '4.4★', label: 'Avg rating' }],
+    footer: 'All facilities CCTV monitored'
+  },
+  safezones: {
+    desc: 'Designated safe areas with security personnel, lighting, and CCTV coverage. Head to the nearest safe zone if you feel uncomfortable or need assistance.',
+    stats: [{ val: '3', label: 'Zones active' }, { val: '24/7', label: 'Staffed' }, { val: '<2 min', label: 'Nearest' }],
+    footer: 'Zones monitored around the clock'
+  },
+  songkranTrail: {
+    desc: 'Festival walking route through Phuket Old Town from ถนนกระบี่ (Krabi Road) to ถนนภูเก็ต (Phuket Road), following mapped pedestrian streets. Tap the pins at each end for details.',
+    stats: [{ val: '~1.5 km', label: 'Approx. length' }, { val: 'Old Town', label: 'Area' }, { val: 'Pedestrian', label: 'Route type' }],
+    footer: 'Path from OpenStreetMap routing (demo); verify on site during events'
+  }
+};
+
+let infoPanelVisible = false;
+
+function showInfoPanel(layerName) {
+  const cfg = layerConfig[layerName];
+  const data = layerInfoData[layerName];
+  if (!cfg || !data) return;
+
+  document.getElementById('lipIcon').textContent = cfg.emoji;
+  document.getElementById('lipName').textContent = cfg.name;
+  document.getElementById('lipStatus').textContent = 'Active';
+  document.getElementById('lipDesc').textContent = data.desc;
+  document.getElementById('lipFooter').textContent = data.footer;
+
+  const statsEl = document.getElementById('lipStats');
+  statsEl.innerHTML = data.stats.map(s => `
+    <div class="lip-stat">
+      <div class="s-val">${s.val}</div>
+      <div class="s-label">${s.label}</div>
+    </div>
+  `).join('');
+
+  document.getElementById('layerInfoPanel').classList.add('visible');
+  infoPanelVisible = true;
+}
+
+function closeInfoPanel() {
+  document.getElementById('layerInfoPanel').classList.remove('visible');
+  infoPanelVisible = false;
+}
+
+function enableLayer(name) {
+  if (name === 'heatmap') {
+    if (map.getLayer('crowd-heatmap')) map.setPaintProperty('crowd-heatmap', 'heatmap-opacity', 0.85);
+  } else if (name === 'safezones') {
+    if (map.getLayer('safe-zones-fill')) {
+      map.setPaintProperty('safe-zones-fill', 'fill-opacity', 0.12);
+      map.setPaintProperty('safe-zones-line', 'line-opacity', 0.6);
+    }
+  } else if (name === 'songkranTrail') {
+    if (map.getLayer('songkran-walk-casing')) {
+      map.setPaintProperty('songkran-walk-casing', 'line-opacity', 0.95);
+      map.setPaintProperty('songkran-walk-line', 'line-opacity', 1);
+    }
+    addFestivalRouteEndpointMarkers();
+    const b = new maplibregl.LngLatBounds();
+    SONGKRAN_WALK_COORDS.forEach(c => b.extend(c));
+    const isMobile = window.matchMedia('(max-width: 767px)').matches;
+    const pad = isMobile ? 56 : { top: 100, bottom: 120, left: 360, right: 48 };
+    map.fitBounds(b, { padding: pad, maxZoom: 16.2, duration: 1100 });
+  } else if (name === 'accessibility') {
+    if (map.getLayer('access-route-line')) map.setPaintProperty('access-route-line', 'line-opacity', 0.7);
+    addMarkerGroup(name);
+  } else {
+    addMarkerGroup(name);
+  }
+}
+
+function disableLayer(name) {
+  if (name === 'heatmap') {
+    if (map.getLayer('crowd-heatmap')) map.setPaintProperty('crowd-heatmap', 'heatmap-opacity', 0);
+  } else if (name === 'safezones') {
+    if (map.getLayer('safe-zones-fill')) {
+      map.setPaintProperty('safe-zones-fill', 'fill-opacity', 0);
+      map.setPaintProperty('safe-zones-line', 'line-opacity', 0);
+    }
+  } else if (name === 'songkranTrail') {
+    if (map.getLayer('songkran-walk-casing')) {
+      map.setPaintProperty('songkran-walk-casing', 'line-opacity', 0);
+      map.setPaintProperty('songkran-walk-line', 'line-opacity', 0);
+    }
+    removeFestivalRouteEndpointMarkers();
+  } else if (name === 'accessibility') {
+    if (map.getLayer('access-route-line')) map.setPaintProperty('access-route-line', 'line-opacity', 0);
+    removeMarkerGroup(name);
+  } else {
+    removeMarkerGroup(name);
+  }
+}
+
+// ═══════════════════════════════════
+// 2D / 3D VIEW TOGGLE
+// ═══════════════════════════════════
+function setView(mode) {
+  if (mode === currentView) return;
+  currentView = mode;
+
+  document.getElementById('btn2d').classList.toggle('active', mode === '2d');
+  document.getElementById('btn3d').classList.toggle('active', mode === '3d');
+
+  const overlay = document.getElementById('modeTransition');
+  overlay.classList.add('active');
+
+  setTimeout(() => {
+    if (mode === '3d') {
+      map.easeTo({ pitch: 60, bearing: -20, duration: 1200 });
+      if (map.getLayer('3d-buildings')) map.setPaintProperty('3d-buildings', 'fill-extrusion-opacity', 0.7);
+      showToast('🏙️', '3D view activated — tilt and rotate to explore');
+    } else {
+      map.easeTo({ pitch: 0, bearing: 0, duration: 1200 });
+      if (map.getLayer('3d-buildings')) map.setPaintProperty('3d-buildings', 'fill-extrusion-opacity', 0);
+      showToast('🗺️', '2D map view');
+    }
+    setTimeout(() => overlay.classList.remove('active'), 400);
+  }, 300);
+}
+
+// ═══════════════════════════════════
+// MAP CONTROLS
+// ═══════════════════════════════════
+function resetView() {
+  map.flyTo({
+    center: [PHUKET.lng, PHUKET.lat],
+    zoom: 14.5,
+    pitch: currentView === '3d' ? 60 : 0,
+    bearing: currentView === '3d' ? -20 : 0,
+    duration: 1500
+  });
+  showToast('📍', 'Re-centered on Phuket');
+}
+
+function rotateMap() {
+  map.easeTo({ bearing: map.getBearing() - 45, duration: 800 });
+}
+
+// ═══════════════════════════════════
+// LIVE STATS SIMULATION
+// ═══════════════════════════════════
+setInterval(() => {
+  const el = document.getElementById('statUsers');
+  el.textContent = (1247 + Math.floor(Math.random() * 40 - 20)).toLocaleString();
+}, 5000);
+
+let liveSeconds = 0;
+setInterval(() => {
+  liveSeconds += 30;
+  const el = document.getElementById('liveTime');
+  if (liveSeconds < 60) el.textContent = `${liveSeconds}s ago`;
+  else el.textContent = `${Math.floor(liveSeconds / 60)}m ago`;
+  if (liveSeconds >= 120) liveSeconds = 0;
+}, 30000);
+</script>
+
+
+
+</body></html>
